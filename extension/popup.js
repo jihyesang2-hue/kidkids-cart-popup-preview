@@ -75,7 +75,7 @@
       .day svg{width:14px}
       .close svg{width:11px}
     }
-    :host([lifted]:not([folded])):has(.slide){clip-path:inset(-50px -50px -12px)}
+    :host([above-bar]:not([folded])):has(.slide){clip-path:inset(-50px -50px -12px)}
     @media(max-width:319px){.art{display:none}h2{font-size:21px}.intro{font-size:13px}}
     @media(prefers-reduced-motion:reduce){.slide{animation:none}.cta,.cta svg{transition:none}}
   </style>
@@ -131,107 +131,74 @@
       <button type="button" class="close">닫기 <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" d="m2 2 9 9m-9 0 9-9"/></svg></button>
     </footer>
   </section>
-  <button type="button" class="peek" aria-label="맞춤견적 이벤트 열기">맞춤견적</button>
+  <button type="button" class="peek" aria-label="맞춤견적 이벤트 자세히 보기 (새 탭)">맞춤견적</button>
   `
   const get = s => shadow.querySelector(s)
   const card = get('.card')
   const peek = get('.peek')
-  let frame, expanded = false, returnY = null
-  let controls = []
+  let frame, sheet
+  let orderButtons = []
+  const resize = new ResizeObserver(schedule)
   const watch = new MutationObserver(() => {
-    controls = []
+    orderButtons = []
     schedule()
   })
-  const resize = new ResizeObserver(schedule)
   function arrange() {
     frame = 0
     if (!host.isConnected) return
-    const w = document.documentElement.clientWidth
-    const h = innerHeight
-    const sheet = document.querySelector('#bottomSheet .bottom-sheet-box, .bottom-sheet-box')
+    const bar = document.querySelector('#bottomSheet .bottom-sheet-box, .bottom-sheet-box')
+    if (bar !== sheet) {
+      if (sheet) resize.unobserve(sheet)
+      sheet = bar
+      if (sheet) resize.observe(sheet)
+    }
+    // Only the viewport and fixed order bar determine the anchor.
     const b = sheet?.getBoundingClientRect()
+    const w = document.documentElement.clientWidth
     const bounds = host.getBoundingClientRect()
-    const { left, right } = bounds
-    const beside = left >= (b?.width ? b.right : (w + 1150) / 2) + 12
-    let base = beside ? 24 : Math.max(12, (b?.height ? h - b.top : (w >= 1024 ? 107 : 84)) + 14)
-    const inDialog = document.querySelector('dialog[open], #bottomSheet.bts-active, html.is-dialog-scroll-lock')
-    if (!controls.length) controls = [...document.querySelectorAll(
-      '.group-checkbox, .group-estimate button, .product-list a, .btn-order, .btn-order-change, .btn-order-delete, .demo-cart button, .demo-cart input, .cartDropdown, main button, main input, [class*="cart-"] button, [class*="cart-"] input, [class*="cart-"] a'
-    )].filter(el => !el.closest('#bottomSheet,dialog,header'))
-    const obstacles = []
-    const compact = innerWidth >= 521 && !beside
-    const member = compact && document.querySelector('.sample-member, .mybox')?.getBoundingClientRect()
-    const inColumn = r => r && r.width && r.height && r.right > left - 5 && r.left < right + 5
-    if (!beside) {
-      for (const el of controls) {
-        const r = el.getBoundingClientRect()
-        if (inColumn(r)) obstacles.push(r)
-      }
-      if (compact) {
-        if (inColumn(member)) obstacles.push(member)
-        for (const el of document.querySelectorAll('.demo-cart .manage, .sample-row, .sample-total, .tr-cart')) {
-          const r = el.getBoundingClientRect()
-          if (inColumn(r)) obstacles.push(r)
-        }
-      }
+    const beside = innerWidth >= 1700 && bounds.left >= (b?.width ? b.right : (w + 1150) / 2) + 12
+    const barTop = b?.height ? b.top : innerHeight - (w >= 1024 ? 107 : 84)
+    const bottom = beside ? innerHeight - 24 : barTop - 14
+    const base = (innerHeight - bottom) + 'px'
+    if (host.style.getPropertyValue('--base') !== base) host.style.setProperty('--base',base)
+    host.toggleAttribute('above-bar',!beside)
+
+    // Keep the same bottom-right anchor even when a separate order button passes behind it.
+    if (!orderButtons.length && !beside) {
+      orderButtons = [...document.querySelectorAll('.demo-cart .buy, .btn-order, main button.btn-primary')]
+        .filter(el => !el.closest('#bottomSheet,dialog') && el.textContent.includes('주문하기'))
     }
-    const intersects = (r, bottom) => r.bottom > bottom - bounds.height - 6 && r.top < bottom + 6
-    const hits = obstacles.filter(r => intersects(r, h - base))
-    let folded = hits.length > 0 && (compact || !expanded)
-    // Select the lowest clear space above the order strip, keeping member data readable.
-    const lift = hits.length && (scrollY < 2 || (compact && (hits.includes(member) || expanded)))
-    if (lift) {
-      let bottom = h - base
-      for (const r of obstacles.sort((a,b) => b.bottom - a.bottom)) {
-        if (intersects(r, bottom)) bottom = r.top - (compact ? 16 : 12)
-      }
-      if (bottom - bounds.height >= (expanded ? 10 : 62)) {
-        base = h - bottom
-        folded = false
-      }
-    }
-    const top = h - base - bounds.height
-    host.toggleAttribute('lifted',compact && base > 24)
+    const overlaps = (rect, width, height) => rect.width && rect.height &&
+      rect.right > bounds.right - width && rect.left < bounds.right &&
+      rect.bottom > bottom - height && rect.top < bottom
+    const buttons = beside ? [] : orderButtons.map(el => el.getBoundingClientRect())
+    const folded = buttons.some(r => overlaps(r, bounds.width, bounds.height))
     host.toggleAttribute('folded',folded)
-    host.style.setProperty('--base',base + 'px')
-    let shift = 0
-    if (folded) {
-      for (const r of obstacles.sort((a,b) => b.bottom - a.bottom)) {
-        const bottom = h - base - shift
-        if (r.right > right - peek.offsetWidth - 6 && r.top < bottom + 6 && r.bottom > bottom - peek.offsetHeight - 6)
-          shift = h - base - r.top + 6
-      }
-      peek.style.bottom = shift + 'px'
-    }
-    host.style.visibility = inDialog || (folded ? h - base - shift < peek.offsetHeight + 8 : top < 6) ? 'hidden' : 'visible'
+    const blocked = folded && buttons.some(r => overlaps(r, peek.offsetWidth, peek.offsetHeight))
+    const inDialog = document.querySelector('dialog[open], #bottomSheet.bts-active, html.is-dialog-scroll-lock')
+    host.style.visibility = inDialog || blocked || bottom < (folded ? peek.offsetHeight : bounds.height) + 6
+      ? 'hidden' : 'visible'
   }
   function schedule() {
     if (!frame) frame = requestAnimationFrame(arrange)
   }
-  function scroll() {
-    if (scrollY > 0) returnY = null
-    expanded = false
-    schedule()
-  }
   function close() {
     watch.disconnect()
     resize.disconnect()
-    removeEventListener('scroll',scroll,true)
-    removeEventListener('resize',scroll)
+    sheet = null
+    removeEventListener('scroll',schedule,true)
+    removeEventListener('resize',schedule)
     removeEventListener('keydown',escape)
     cancelAnimationFrame(frame)
     frame = 0
     host.remove()
-    if (returnY !== null && scrollY === 0) window.scrollTo({top:returnY,behavior:'instant'})
-    returnY = null
   }
   function escape(e) {
     if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) close()
   }
   function show() {
     close()
-    expanded = false
-    controls = []
+    orderButtons = []
     host.style.visibility = 'visible'
     document.body.append(host)
     arrange()
@@ -240,23 +207,14 @@
     watch.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','open']})
     resize.observe(card)
     resize.observe(document.body)
-    addEventListener('scroll',scroll,true)
-    addEventListener('resize',scroll)
+    addEventListener('scroll',schedule,true)
+    addEventListener('resize',schedule)
     addEventListener('keydown',escape)
   }
   get('.close').onclick = close
   get('.day').onclick = () => { close(); setting(today()) }
-  peek.onclick = () => {
-    expanded = true
-    arrange()
-    // Only on a manual reopen with no free space, use the clear area at the top.
-    if (host.hasAttribute('folded') && scrollY > 0) {
-      returnY = scrollY
-      window.scrollTo({top:0,behavior:'instant'})
-      arrange()
-    }
-    get('.more').focus({preventScroll:true})
-  }
+  // The compact shortcut must not reopen a card over an item order button.
+  peek.onclick = () => get('.more').click()
   function replay() {
     setting('')
     show()
