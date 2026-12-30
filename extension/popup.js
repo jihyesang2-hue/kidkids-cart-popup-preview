@@ -58,6 +58,24 @@
       .creative{padding:14px 16px}.intro{margin:10px 0 5px;font-size:14px}
       h2{font-size:23px}.art{width:94px;bottom:47px}.cta{margin-top:12px;height:40px;font-size:15px}footer{height:41px}
     }
+    @media (min-width:521px) and (max-width:1699px){
+      :host{--inset:12px;width:clamp(240px,30vw - 166px,260px)}
+      .card{border-radius:13px}
+      .creative{padding:6.6%}
+      .brand{line-height:19px}
+      .brand img{width:44%;height:auto;aspect-ratio:1000/229}
+      .date{font-size:11.5px;padding:1px 8px}
+      .intro{margin:14px 0 6px;font-size:13px}
+      h2{font-size:clamp(20px,1.48vw,21.5px)}
+      .art{width:35%;right:2%;bottom:54px}
+      .cta{height:38px;font-size:14px;margin-top:18px;gap:10px;border-radius:8px}
+      .cta svg{width:17px}
+      footer{height:40px}
+      footer button{padding:0 6%;font-size:12px;gap:5px}
+      .day svg{width:14px}
+      .close svg{width:11px}
+    }
+    :host([lifted]:not([folded])):has(.slide){clip-path:inset(-50px -50px -12px)}
     @media(max-width:319px){.art{display:none}h2{font-size:21px}.intro{font-size:13px}}
     @media(prefers-reduced-motion:reduce){.slide{animation:none}.cta,.cta svg{transition:none}}
   </style>
@@ -118,7 +136,7 @@
   const get = s => shadow.querySelector(s)
   const card = get('.card')
   const peek = get('.peek')
-  let frame, expanded = false
+  let frame, expanded = false, returnY = null
   let controls = []
   const watch = new MutationObserver(() => {
     controls = []
@@ -132,43 +150,56 @@
     const h = innerHeight
     const sheet = document.querySelector('#bottomSheet .bottom-sheet-box, .bottom-sheet-box')
     const b = sheet?.getBoundingClientRect()
-    const right = w - (innerWidth <= 800 ? 12 : 24)
-    const left = right - host.offsetWidth
-    const beside = b ? left >= b.right + 12 : left >= (w + 1150) / 2 + 12
+    const bounds = host.getBoundingClientRect()
+    const { left, right } = bounds
+    const beside = left >= (b?.width ? b.right : (w + 1150) / 2) + 12
     let base = beside ? 24 : Math.max(12, (b?.height ? h - b.top : (w >= 1024 ? 107 : 84)) + 14)
-    let top = h - base - card.offsetHeight
     const inDialog = document.querySelector('dialog[open], #bottomSheet.bts-active, html.is-dialog-scroll-lock')
     if (!controls.length) controls = [...document.querySelectorAll(
       '.group-checkbox, .group-estimate button, .product-list a, .btn-order, .btn-order-change, .btn-order-delete, .demo-cart button, .demo-cart input, .cartDropdown, main button, main input, [class*="cart-"] button, [class*="cart-"] input, [class*="cart-"] a'
     )].filter(el => !el.closest('#bottomSheet,dialog,header'))
-    let hits = []
-    if (!beside) for (const el of controls) {
-      const r = el.getBoundingClientRect()
-      if (r.width && r.height && r.right > left - 5 && r.left < right + 5 && r.bottom > top - 5 && r.top < h - base + 5) hits.push(r)
-    }
-    // At entry use the free space just above the first action row.
-    if (hits.length && scrollY < 2 && !expanded) {
-      const safeBottom = Math.min(...hits.map(r => r.top)) - 12
-      const proposed = safeBottom - card.offsetHeight
-      if (proposed >= 62 && !controls.some(el => {
+    const obstacles = []
+    const compact = innerWidth >= 521 && !beside
+    const member = compact && document.querySelector('.sample-member, .mybox')?.getBoundingClientRect()
+    const inColumn = r => r && r.width && r.height && r.right > left - 5 && r.left < right + 5
+    if (!beside) {
+      for (const el of controls) {
         const r = el.getBoundingClientRect()
-        return r.width && r.height && r.right > left - 5 && r.left < right + 5 &&
-          r.bottom > proposed - 5 && r.top < safeBottom + 5
-      })) {
-        base = h - safeBottom
-        top = proposed
-        hits = []
+        if (inColumn(r)) obstacles.push(r)
+      }
+      if (compact) {
+        if (inColumn(member)) obstacles.push(member)
+        for (const el of document.querySelectorAll('.demo-cart .manage, .sample-row, .sample-total, .tr-cart')) {
+          const r = el.getBoundingClientRect()
+          if (inColumn(r)) obstacles.push(r)
+        }
       }
     }
-    const folded = !expanded && hits.length > 0
+    const intersects = (r, bottom) => r.bottom > bottom - bounds.height - 6 && r.top < bottom + 6
+    const hits = obstacles.filter(r => intersects(r, h - base))
+    let folded = hits.length > 0 && (compact || !expanded)
+    // Select the lowest clear space above the order strip, keeping member data readable.
+    const lift = hits.length && (scrollY < 2 || (compact && (hits.includes(member) || expanded)))
+    if (lift) {
+      let bottom = h - base
+      for (const r of obstacles.sort((a,b) => b.bottom - a.bottom)) {
+        if (intersects(r, bottom)) bottom = r.top - (compact ? 16 : 12)
+      }
+      if (bottom - bounds.height >= (expanded ? 10 : 62)) {
+        base = h - bottom
+        folded = false
+      }
+    }
+    const top = h - base - bounds.height
+    host.toggleAttribute('lifted',compact && base > 24)
     host.toggleAttribute('folded',folded)
     host.style.setProperty('--base',base + 'px')
-    // Keep the small reopening control away from item and order actions as well.
     let shift = 0
     if (folded) {
-      for (const r of hits.sort((a,b) => b.bottom - a.bottom)) {
-        if (r.right > right - peek.offsetWidth - 6 && r.bottom > h - base - shift - peek.offsetHeight - 6)
-          shift = Math.max(shift, h - base - r.top + 6)
+      for (const r of obstacles.sort((a,b) => b.bottom - a.bottom)) {
+        const bottom = h - base - shift
+        if (r.right > right - peek.offsetWidth - 6 && r.top < bottom + 6 && r.bottom > bottom - peek.offsetHeight - 6)
+          shift = h - base - r.top + 6
       }
       peek.style.bottom = shift + 'px'
     }
@@ -178,6 +209,7 @@
     if (!frame) frame = requestAnimationFrame(arrange)
   }
   function scroll() {
+    if (scrollY > 0) returnY = null
     expanded = false
     schedule()
   }
@@ -190,6 +222,8 @@
     cancelAnimationFrame(frame)
     frame = 0
     host.remove()
+    if (returnY !== null && scrollY === 0) window.scrollTo({top:returnY,behavior:'instant'})
+    returnY = null
   }
   function escape(e) {
     if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) close()
@@ -215,6 +249,12 @@
   peek.onclick = () => {
     expanded = true
     arrange()
+    // Only on a manual reopen with no free space, use the clear area at the top.
+    if (host.hasAttribute('folded') && scrollY > 0) {
+      returnY = scrollY
+      window.scrollTo({top:0,behavior:'instant'})
+      arrange()
+    }
     get('.more').focus({preventScroll:true})
   }
   function replay() {
