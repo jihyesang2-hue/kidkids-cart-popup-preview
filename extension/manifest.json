@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "키드키즈몰 장바구니 · 교육사랑연수원 팝업 시안",
+  "version": "1.0.0",
+  "description": "키드키즈몰 장바구니에서만 예산소진 이벤트 팝업을 미리 봅니다. 확장 프로그램 아이콘을 누르면 팝업이 다시 열립니다.",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "장바구니 팝업 다시 보기"
+  },
+  "background": {
+    "service_worker": "replay.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mall.kidkids.net/pani/pages/cart.html*"
+      ],
+      "js": [
+        "popup.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
