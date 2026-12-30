@@ -30,7 +30,7 @@
     [hidden]{display:none!important}
     button,a{appearance:none; border:0; background:none; padding:0; text-decoration:none; font:inherit; color:inherit; letter-spacing:inherit; cursor:pointer}
     :focus-visible{outline:3px solid #ee8200; outline-offset:-3px}
-    .card,.peek{pointer-events:auto; border-radius:16px; overflow:hidden; background:white; box-shadow:0 12px 34px #1f457229,0 2px 8px #15396912,0 0 0 1px #213e690c}
+    .card{pointer-events:auto; border-radius:16px; overflow:hidden; background:white; box-shadow:0 12px 34px #1f457229,0 2px 8px #15396912,0 0 0 1px #213e690c}
     .card{position:relative}
     @media(prefers-reduced-motion:no-preference){.card.slide{pointer-events:none}}
     .slide{animation:enter .58s cubic-bezier(.18,.78,.22,1) both}
@@ -50,9 +50,6 @@
     footer button{height:100%;padding:0 19px;font-size:13px;display:flex;gap:6px;align-items:center;color:#526078}
     footer button:last-child{color:#242d40}
     footer button:hover{color:#1257cf;text-decoration:underline}
-    .peek{position:absolute;right:0;bottom:0;padding:9px 13px;background:#155feb;color:#fff;font-size:14px;font-weight:700}
-    :host([folded]) .card{visibility:hidden;pointer-events:none}
-    :host(:not([folded])) .peek{display:none}
     @media(max-width:800px){:host{--inset:12px}}
     @media(max-height:620px),(max-width:520px){
       .creative{padding:14px 16px}.intro{margin:10px 0 5px;font-size:14px}
@@ -75,7 +72,7 @@
       .day svg{width:14px}
       .close svg{width:11px}
     }
-    :host([above-bar]:not([folded])):has(.slide){clip-path:inset(-50px -50px -12px)}
+    :host([above-bar]):has(.slide){clip-path:inset(-50px -50px -12px)}
     @media(max-width:319px){.art{display:none}h2{font-size:21px}.intro{font-size:13px}}
     @media(prefers-reduced-motion:reduce){.slide{animation:none}.cta,.cta svg{transition:none}}
   </style>
@@ -131,18 +128,12 @@
       <button type="button" class="close">닫기 <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" d="m2 2 9 9m-9 0 9-9"/></svg></button>
     </footer>
   </section>
-  <button type="button" class="peek" aria-label="맞춤견적 이벤트 자세히 보기 (새 탭)">맞춤견적</button>
   `
   const get = s => shadow.querySelector(s)
   const card = get('.card')
-  const peek = get('.peek')
   let frame, sheet
-  let orderButtons = []
   const resize = new ResizeObserver(schedule)
-  const watch = new MutationObserver(() => {
-    orderButtons = []
-    schedule()
-  })
+  const watch = new MutationObserver(schedule)
   function arrange() {
     frame = 0
     if (!host.isConnected) return
@@ -162,22 +153,6 @@
     const base = (innerHeight - bottom) + 'px'
     if (host.style.getPropertyValue('--base') !== base) host.style.setProperty('--base',base)
     host.toggleAttribute('above-bar',!beside)
-
-    // Keep the same bottom-right anchor even when a separate order button passes behind it.
-    if (!orderButtons.length && !beside) {
-      orderButtons = [...document.querySelectorAll('.demo-cart .buy, .btn-order, main button.btn-primary')]
-        .filter(el => !el.closest('#bottomSheet,dialog') && el.textContent.includes('주문하기'))
-    }
-    const overlaps = (rect, width, height) => rect.width && rect.height &&
-      rect.right > bounds.right - width && rect.left < bounds.right &&
-      rect.bottom > bottom - height && rect.top < bottom
-    const buttons = beside ? [] : orderButtons.map(el => el.getBoundingClientRect())
-    const folded = buttons.some(r => overlaps(r, bounds.width, bounds.height))
-    host.toggleAttribute('folded',folded)
-    const blocked = folded && buttons.some(r => overlaps(r, peek.offsetWidth, peek.offsetHeight))
-    const inDialog = document.querySelector('dialog[open], #bottomSheet.bts-active, html.is-dialog-scroll-lock')
-    host.style.visibility = inDialog || blocked || bottom < (folded ? peek.offsetHeight : bounds.height) + 6
-      ? 'hidden' : 'visible'
   }
   function schedule() {
     if (!frame) frame = requestAnimationFrame(arrange)
@@ -186,35 +161,24 @@
     watch.disconnect()
     resize.disconnect()
     sheet = null
-    removeEventListener('scroll',schedule,true)
     removeEventListener('resize',schedule)
-    removeEventListener('keydown',escape)
     cancelAnimationFrame(frame)
     frame = 0
     host.remove()
   }
-  function escape(e) {
-    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) close()
-  }
   function show() {
     close()
-    orderButtons = []
-    host.style.visibility = 'visible'
     document.body.append(host)
     arrange()
     card.classList.add('slide')
     card.onanimationend = () => card.classList.remove('slide')
-    watch.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','open']})
+    watch.observe(document.body,{childList:true,subtree:true})
     resize.observe(card)
     resize.observe(document.body)
-    addEventListener('scroll',schedule,true)
     addEventListener('resize',schedule)
-    addEventListener('keydown',escape)
   }
   get('.close').onclick = close
   get('.day').onclick = () => { close(); setting(today()) }
-  // The compact shortcut must not reopen a card over an item order button.
-  peek.onclick = () => get('.more').click()
   function replay() {
     setting('')
     show()
